@@ -118,7 +118,15 @@ export function useCompleteVerseScroll({
             pendingCompleteScrollVerseIdRef.current = verseId;
             return false;
           }
-          const targetOffset = viewerContentTop + y - overlayViewport.top;
+          // `y` is relative to the inner reader ScrollView's content. Account
+          // for its existing offset when moving the outer viewport so the
+          // target verse lands at the viewport top instead of staying low by
+          // the amount already scrolled inside the reader.
+          const targetOffset =
+            viewerContentTop +
+            y -
+            completeScrollOffsetRef.current -
+            overlayViewport.top;
           overlayViewport.scrollToOffset(
             Math.max(0, targetOffset),
             withAnimation,

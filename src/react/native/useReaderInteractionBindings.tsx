@@ -537,6 +537,40 @@ export function useReaderInteractionBindings({
     sourceKey: string;
     previousTimeMs: number;
   } | null>(null);
+  const previousAudioPlayingRef = React.useRef(
+    audio.verseAudioStatus.playing,
+  );
+  React.useEffect(() => {
+    const wasPlaying = previousAudioPlayingRef.current;
+    previousAudioPlayingRef.current = audio.verseAudioStatus.playing;
+    if (
+      wasPlaying ||
+      !audio.verseAudioStatus.playing ||
+      !progressSourceKey ||
+      !completedAudioVerseIdsBySource[progressSourceKey]?.length
+    ) {
+      return;
+    }
+
+    const trackEndMs = Math.max(0, ...lastEndByVerse.values());
+    if (!trackEndMs || progressTimeMs < trackEndMs) return;
+
+    // A completed track can report its old end position briefly when play is
+    // pressed again. Clear the completed perimeter immediately and wait for
+    // the player's restart seek before deriving progress from timestamps.
+    pendingProgressResetRef.current = {
+      sourceKey: progressSourceKey,
+      previousTimeMs: progressTimeMs,
+    };
+    setProgressResetRevision((revision) => revision + 1);
+    setCompletedAudioVerseIdsBySource({});
+  }, [
+    audio.verseAudioStatus.playing,
+    completedAudioVerseIdsBySource,
+    lastEndByVerse,
+    progressSourceKey,
+    progressTimeMs,
+  ]);
   const pendingProgressReset = pendingProgressResetRef.current;
   const isAwaitingProgressResetSeek = Boolean(
     pendingProgressReset?.sourceKey === progressSourceKey &&
@@ -607,32 +641,51 @@ export function useReaderInteractionBindings({
   const displayedMappedTimelineProgress = isAwaitingProgressResetSeek
     ? null
     : mappedTimelineProgress;
-  const toggleAutoRead = React.useCallback(() => {
-    const shouldStart = !autoReadPlaying;
-    if (shouldStart && contentMode === "verse" && viewMode === "continuous") {
-      const targetVerseId =
-        core.readerVerseId ||
-        core.verseIdsByPage[readerPageNumber]?.[0] ||
-        completeVerses[readerPageNumber - 1]?.id;
-      if (targetVerseId) {
-        core.setReaderVerseId((current) =>
-          current === targetVerseId ? current : targetVerseId,
-        );
-        scroll.scrollCompleteToVerse(targetVerseId, false);
-      }
+  const scrollCurrentVerseToTop = React.useCallback(() => {
+    const targetVerseId =
+      core.readerVerseId ||
+      core.verseIdsByPage[readerPageNumber]?.[0] ||
+      completeVerses[readerPageNumber - 1]?.id;
+    if (!targetVerseId) return;
+
+    core.setReaderVerseId((current) =>
+      current === targetVerseId ? current : targetVerseId,
+    );
+    if (viewMode === "continuous") {
+      requestAnimationFrame(() =>
+        scroll.scrollCompleteToVerse(targetVerseId, false),
+      );
+    } else if (
+      viewMode === "book" &&
+      overlayViewport &&
+      viewerContentTop !== null
+    ) {
+      requestAnimationFrame(() =>
+        overlayViewport.scrollToOffset(
+          Math.max(0, viewerContentTop - overlayViewport.top),
+          false,
+        ),
+      );
     }
-    onAutoReadPlayingChange?.(shouldStart);
   }, [
-    autoReadPlaying,
     completeVerses,
-    contentMode,
     core.readerVerseId,
     core.setReaderVerseId,
     core.verseIdsByPage,
-    onAutoReadPlayingChange,
+    overlayViewport,
     readerPageNumber,
     scroll.scrollCompleteToVerse,
+    viewerContentTop,
     viewMode,
+  ]);
+  const toggleAutoRead = React.useCallback(() => {
+    const shouldStart = !autoReadPlaying;
+    onAutoReadPlayingChange?.(shouldStart);
+    if (shouldStart) scrollCurrentVerseToTop();
+  }, [
+    autoReadPlaying,
+    onAutoReadPlayingChange,
+    scrollCurrentVerseToTop,
   ]);
   const playbackProgress = canAutoRead
     ? {
@@ -695,6 +748,7 @@ export function useReaderInteractionBindings({
     canZoomOut: !zoomOutDisabled,
     hidePageNavigationControls: props.hidePageNavigationControls ?? false,
     isVerseContent: contentMode === "verse",
+    scrollCurrentVerseToTop,
     nextPage: goToNextPageManually,
     previousPage: goToPreviousPageManually,
     resetToFirstPage: bookControls.confirmGoToFirstPage,

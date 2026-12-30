@@ -71,6 +71,7 @@ export type ReaderState = {
 export type ReaderActionsContext = {
   viewMode: ReaderViewMode;
   switchReaderMode: (mode: ReaderViewMode) => void;
+  scrollCurrentVerseToTop: () => void;
   showShareOverlay: boolean;
   toggleShareOverlay: () => void;
   showOverlay: () => void;

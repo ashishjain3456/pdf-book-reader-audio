@@ -6,6 +6,7 @@ import { styles } from "./styles";
 type Props = {
   playing: boolean;
   completed: boolean;
+  disabled?: boolean;
   onPress: () => void;
   theme: Required<ReaderTheme>;
 };
@@ -13,18 +14,24 @@ type Props = {
 export function ReaderAutoReadButton({
   playing,
   completed,
+  disabled = false,
   onPress,
   theme,
 }: Props) {
   return (
     <View style={{ alignItems: "center", flexDirection: "row", gap: 7 }}>
       <Pressable
+        disabled={disabled}
         onPress={onPress}
         style={[
           styles.overlayControlButton,
-          { backgroundColor: theme.autoReadAccent },
+          {
+            backgroundColor: theme.autoReadAccent,
+            opacity: disabled ? 0.45 : 1,
+          },
         ]}
         accessibilityRole="button"
+        accessibilityState={{ disabled }}
         accessibilityLabel={
           completed
             ? "Replay auto-read"

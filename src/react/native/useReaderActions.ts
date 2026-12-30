@@ -11,6 +11,7 @@ type Options = {
   nextPage: () => void;
   previousPage: () => void;
   resetToFirstPage: (onReset?: () => void) => void;
+  scrollCurrentVerseToTop: () => void;
   setShowShareOverlay: (show: boolean | ((visible: boolean) => boolean)) => void;
   showOverlay: () => void;
   showShareOverlay: boolean;
@@ -31,6 +32,7 @@ export function useReaderActions({
   nextPage,
   previousPage,
   resetToFirstPage,
+  scrollCurrentVerseToTop,
   setShowShareOverlay,
   showOverlay,
   showShareOverlay,
@@ -56,6 +58,7 @@ export function useReaderActions({
     previousPage,
     nextPage,
     resetToFirstPage,
+    scrollCurrentVerseToTop,
     toggleFullScreen,
     canZoomIn,
     canZoomOut,

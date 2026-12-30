@@ -137,6 +137,7 @@ export function FullScreenReaderControls({
         <ReaderAutoReadButton
           playing={autoReadPlaying}
           completed={autoReadCompleted}
+          disabled={hideVerseAudioControls && !autoReadPlaying}
           onPress={onAutoReadToggle}
           theme={theme}
         />

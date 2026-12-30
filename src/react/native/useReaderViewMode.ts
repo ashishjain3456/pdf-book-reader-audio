@@ -104,8 +104,15 @@ export function useReaderViewMode(options: Options) {
         completeVerseIds: completeVerses.map((verse) => String(verse.id)),
         currentPage,
         pageCount,
+        // When returning from continuous mode, the visible page is the
+        // reliable anchor. `readerVerseId` can lag behind scrolling and would
+        // otherwise send book mode back to an earlier page.
         readerVerseId:
-          autoReadVerseId == null ? readerVerseId : String(autoReadVerseId),
+          mode === "book" && viewMode === "continuous"
+            ? null
+            : autoReadVerseId == null
+              ? readerVerseId
+              : String(autoReadVerseId),
         useNativeVersePaging,
         verseIdsByPage,
         versePageById,

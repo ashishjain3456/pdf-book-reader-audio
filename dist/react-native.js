@@ -2071,6 +2071,7 @@ function useReaderActions({
   nextPage,
   previousPage,
   resetToFirstPage,
+  scrollCurrentVerseToTop,
   setShowShareOverlay,
   showOverlay,
   showShareOverlay,
@@ -2095,6 +2096,7 @@ function useReaderActions({
     previousPage,
     nextPage,
     resetToFirstPage,
+    scrollCurrentVerseToTop,
     toggleFullScreen,
     canZoomIn,
     canZoomOut,
@@ -3215,7 +3217,10 @@ function useReaderViewMode(options) {
         completeVerseIds: completeVerses.map((verse) => String(verse.id)),
         currentPage,
         pageCount,
-        readerVerseId: autoReadVerseId == null ? readerVerseId : String(autoReadVerseId),
+        // When returning from continuous mode, the visible page is the
+        // reliable anchor. `readerVerseId` can lag behind scrolling and would
+        // otherwise send book mode back to an earlier page.
+        readerVerseId: mode === "book" && viewMode === "continuous" ? null : autoReadVerseId == null ? readerVerseId : String(autoReadVerseId),
         useNativeVersePaging,
         verseIdsByPage,
         versePageById
@@ -4019,6 +4024,30 @@ function useReaderInteractionBindings({
   const [completedAudioVerseIdsBySource, setCompletedAudioVerseIdsBySource] = React.useState({});
   const [progressResetRevision, setProgressResetRevision] = React.useState(0);
   const pendingProgressResetRef = React.useRef(null);
+  const previousAudioPlayingRef = React.useRef(
+    audio.verseAudioStatus.playing
+  );
+  React.useEffect(() => {
+    const wasPlaying = previousAudioPlayingRef.current;
+    previousAudioPlayingRef.current = audio.verseAudioStatus.playing;
+    if (wasPlaying || !audio.verseAudioStatus.playing || !progressSourceKey || !completedAudioVerseIdsBySource[progressSourceKey]?.length) {
+      return;
+    }
+    const trackEndMs = Math.max(0, ...lastEndByVerse.values());
+    if (!trackEndMs || progressTimeMs < trackEndMs) return;
+    pendingProgressResetRef.current = {
+      sourceKey: progressSourceKey,
+      previousTimeMs: progressTimeMs
+    };
+    setProgressResetRevision((revision) => revision + 1);
+    setCompletedAudioVerseIdsBySource({});
+  }, [
+    audio.verseAudioStatus.playing,
+    completedAudioVerseIdsBySource,
+    lastEndByVerse,
+    progressSourceKey,
+    progressTimeMs
+  ]);
   const pendingProgressReset = pendingProgressResetRef.current;
   const isAwaitingProgressResetSeek = Boolean(
     pendingProgressReset?.sourceKey === progressSourceKey && progressTimeMs >= pendingProgressReset.previousTimeMs
@@ -4081,29 +4110,43 @@ function useReaderInteractionBindings({
     autoRead.resetProgress();
   }, [autoRead.resetProgress, progressSourceKey, progressTimeMs]);
   const displayedMappedTimelineProgress = isAwaitingProgressResetSeek ? null : mappedTimelineProgress;
-  const toggleAutoRead = React.useCallback(() => {
-    const shouldStart = !autoReadPlaying;
-    if (shouldStart && contentMode === "verse" && viewMode === "continuous") {
-      const targetVerseId = core.readerVerseId || core.verseIdsByPage[readerPageNumber]?.[0] || completeVerses[readerPageNumber - 1]?.id;
-      if (targetVerseId) {
-        core.setReaderVerseId(
-          (current) => current === targetVerseId ? current : targetVerseId
-        );
-        scroll.scrollCompleteToVerse(targetVerseId, false);
-      }
+  const scrollCurrentVerseToTop = React.useCallback(() => {
+    const targetVerseId = core.readerVerseId || core.verseIdsByPage[readerPageNumber]?.[0] || completeVerses[readerPageNumber - 1]?.id;
+    if (!targetVerseId) return;
+    core.setReaderVerseId(
+      (current) => current === targetVerseId ? current : targetVerseId
+    );
+    if (viewMode === "continuous") {
+      requestAnimationFrame(
+        () => scroll.scrollCompleteToVerse(targetVerseId, false)
+      );
+    } else if (viewMode === "book" && overlayViewport && viewerContentTop !== null) {
+      requestAnimationFrame(
+        () => overlayViewport.scrollToOffset(
+          Math.max(0, viewerContentTop - overlayViewport.top),
+          false
+        )
+      );
     }
-    onAutoReadPlayingChange?.(shouldStart);
   }, [
-    autoReadPlaying,
     completeVerses,
-    contentMode,
     core.readerVerseId,
     core.setReaderVerseId,
     core.verseIdsByPage,
-    onAutoReadPlayingChange,
+    overlayViewport,
     readerPageNumber,
     scroll.scrollCompleteToVerse,
+    viewerContentTop,
     viewMode
+  ]);
+  const toggleAutoRead = React.useCallback(() => {
+    const shouldStart = !autoReadPlaying;
+    onAutoReadPlayingChange?.(shouldStart);
+    if (shouldStart) scrollCurrentVerseToTop();
+  }, [
+    autoReadPlaying,
+    onAutoReadPlayingChange,
+    scrollCurrentVerseToTop
   ]);
   const playbackProgress = canAutoRead ? {
     mode: "auto-read",
@@ -4160,6 +4203,7 @@ function useReaderInteractionBindings({
     canZoomOut: !zoomOutDisabled,
     hidePageNavigationControls: props.hidePageNavigationControls ?? false,
     isVerseContent: contentMode === "verse",
+    scrollCurrentVerseToTop,
     nextPage: goToNextPageManually,
     previousPage: goToPreviousPageManually,
     resetToFirstPage: bookControls.confirmGoToFirstPage,
@@ -4436,6 +4480,7 @@ function VerseAudioControls({
 function ReaderAutoReadButton({
   playing,
   completed,
+  disabled = false,
   onPress,
   theme
 }) {
@@ -4443,12 +4488,17 @@ function ReaderAutoReadButton({
     /* @__PURE__ */ jsx(
       Pressable,
       {
+        disabled,
         onPress,
         style: [
           styles.overlayControlButton,
-          { backgroundColor: theme.autoReadAccent }
+          {
+            backgroundColor: theme.autoReadAccent,
+            opacity: disabled ? 0.45 : 1
+          }
         ],
         accessibilityRole: "button",
+        accessibilityState: { disabled },
         accessibilityLabel: completed ? "Replay auto-read" : playing ? "Pause auto-read" : "Play auto-read",
         accessibilityHint: "Auto-read advances the selected verse text by estimated reading time",
         testID: "reader-auto-read-toggle",
@@ -4549,6 +4599,7 @@ function FullScreenReaderControls({
           {
             playing: autoReadPlaying,
             completed: autoReadCompleted,
+            disabled: hideVerseAudioControls && !autoReadPlaying,
             onPress: onAutoReadToggle,
             theme
           }
@@ -6229,7 +6280,7 @@ function useCompleteVerseScroll({
             pendingCompleteScrollVerseIdRef.current = verseId;
             return false;
           }
-          const targetOffset = viewerContentTop + y - overlayViewport.top;
+          const targetOffset = viewerContentTop + y - completeScrollOffsetRef.current - overlayViewport.top;
           overlayViewport.scrollToOffset(
             Math.max(0, targetOffset),
             withAnimation
